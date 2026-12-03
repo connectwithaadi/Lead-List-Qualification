@@ -6,7 +6,7 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: campaignId } = await params;
+  const { id } = await params;
 
   const campaign = await prisma.campaign.findUnique({
     where: { id },
