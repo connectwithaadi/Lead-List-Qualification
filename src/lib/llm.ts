@@ -6,7 +6,7 @@ const GROQ_API_URL =
   "https://api.groq.com/openai/v1/chat/completions";
 
 const MODEL =
-  process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 
 const MAX_RETRIES = 5;
 const BASE_DELAY_MS = 2000;
