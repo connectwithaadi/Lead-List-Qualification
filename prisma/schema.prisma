@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum CampaignStatus {
+  DRAFT
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum FitResult {
+  PENDING
+  FIT
+  NO_FIT
+}
+
+model Campaign {
+  id                String         @id @default(cuid())
+  name              String
+  status            CampaignStatus @default(DRAFT)
+
+  icpFileName       String?
+  icpText           String?        @db.Text
+  companyFitPrompt  String?        @db.Text
+  titleFitPrompt    String?        @db.Text
+
+  // denormalized counters, updated as processing runs (cheap to read for the UI)
+  totalImported         Int @default(0)
+  droppedBlankEmail      Int @default(0)
+  droppedMalformedEmail  Int @default(0)
+  droppedDuplicateEmail  Int @default(0)
+  afterPreprocessing     Int @default(0)
+  companyFitCount        Int @default(0)
+  companyNoFitCount      Int @default(0)
+  titleFitCount          Int @default(0)
+  titleNoFitCount        Int @default(0)
+  droppedPersonalEmail   Int @default(0)
+  droppedDomainMismatch  Int @default(0)
+  finalQualified         Int @default(0)
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  leads             Lead[]
+  job               ProcessingJob?
+}
+
+enum PipelineStage {
+  IMPORT
+  PREPROCESS
+  PROMPT_GENERATION
+  COMPANY_FIT
+  TITLE_FIT
+  POST_FIT_CHECKS
+  FINALIZE
+  DONE
+}
+
+model ProcessingJob {
+  id               String        @id @default(cuid())
+  campaignId       String        @unique
+  campaign         Campaign      @relation(fields: [campaignId], references: [id])
+  stage            PipelineStage @default(IMPORT)
+  lastBatchIndex   Int           @default(0) // last fully-completed batch for the current stage
+  status           String        @default("idle") // idle | running | paused | error | done
+  errorMessage     String?       @db.Text
+  updatedAt        DateTime      @updatedAt
+}
+
+model Lead {
+  id              String   @id @default(cuid())
+  campaignId      String
+  campaign        Campaign @relation(fields: [campaignId], references: [id])
+  batchIndex      Int      @default(0) // which import batch this row belongs to, used for resumable processing
+
+  // raw imported fields
+  rawEmail        String?
+  rawFirstName    String?
+  rawLastName     String?
+  rawCompany      String?
+  rawTitle        String?
+  rawEmployeeCount String?
+  rawIndustry      String?
+  rawCompanyDescription String? @db.Text
+  rawCompanyDomain String? // normalized hostname parsed from the company website column
+  rawLocation      String?
+  rawExtra        Json?    // every other CSV column, kept for completeness / audit
+
+  // cleaned fields (post-fit name cleaning step)
+  cleanedFirstName String?
+  cleanedCompany   String?
+
+  companyFit      FitResult @default(PENDING)
+  titleFit        FitResult @default(PENDING)
+
+  // drop tracking — null while still alive in the pipeline
+  dropStage       String?  // "blank_email" | "malformed_email" | "duplicate_email" | "company_no_fit" | "title_no_fit" | "personal_email" | "domain_mismatch"
+  dropReason      String?
+
+  isQualified     Boolean  @default(false)
+
+  importError     String?  @db.Text
+
+  createdAt       DateTime @default(now())
+
+  @@index([campaignId])
+  @@index([campaignId, dropStage])
+  @@index([campaignId, isQualified])
+}
