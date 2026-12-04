@@ -25,13 +25,19 @@ A user creates a campaign, uploads an ICP document and a CSV of leads, then runs
 
 ---
 
-## Application screenshots
+## Application Screenshots
 
-Add screenshots from the deployed application to `docs/screenshots/` and update the paths below.
+### Campaign Dashboard
+![Campaigns](docs/screenshots/campaigns.png)
 
-| Campaign list | Campaign overview |
-|---|---|
-| `docs/screenshots/campaigns.png` | `docs/screenshots/campaign-overview.png` |
+### Campaign Overview
+![Campaign Overview](docs/screenshots/campaign-overview.png)
+
+### Editable AI Prompts
+![Prompts](docs/screenshots/prompts.png)
+
+### Qualified Leads
+![Leads](docs/screenshots/leads.png)
 
 ---
 
