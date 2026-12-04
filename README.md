@@ -1,28 +1,33 @@
-# Roister — AI-Powered Lead List Qualification
+# Roister - AI-Powered Lead List Qualification
 
-Roister is a full-stack lead qualification application that turns an ICP (Ideal Customer Profile) document and a leads CSV into a reviewed, exportable list of qualified prospects.
+Roister is a full-stack application that qualifies B2B leads against an Ideal Customer Profile (ICP). It accepts an ICP PDF and a leads CSV, generates company-fit and title-fit evaluation prompts, classifies leads using the Groq API, applies deterministic data-quality checks, and exports qualified leads.
 
-It combines **LLM-based company and title-fit classification** with **deterministic data-quality checks**. The goal is to reduce manual screening while keeping validation rules explicit and auditable.
-
-> **Live application:** https://roister-ygh3.onrender.com  
-> **Repository:** https://github.com/connectwithaadi/Lead-List-Qualification
+**Live application:** https://roister-ygh3.onrender.com  
+**GitHub repository:** https://github.com/connectwithaadi/Lead-List-Qualification
 
 ---
 
-## Product walkthrough
+## What Roister does
 
-The application is organized around campaigns:
+A user creates a campaign, uploads an ICP document and a CSV of leads, then runs a qualification pipeline. The application evaluates company fit and job-title fit separately, applies deterministic email/domain/name checks, stores the results, and makes qualified leads available for CSV export.
 
-1. Create a campaign.
-2. Upload the ICP PDF and leads CSV.
-3. Review the generated company-fit and title-fit prompts.
-4. Run the qualification pipeline.
-5. Inspect campaign statistics and lead-level outcomes.
-6. Export the final qualified leads as CSV.
+### Main capabilities
 
-### Screenshots
+- Campaign creation and campaign-level result summaries.
+- ICP PDF text extraction and AI-generated evaluation prompts.
+- CSV import with source-header normalization.
+- Company-fit and title-fit classification through Groq.
+- Deterministic checks for blank, malformed, duplicate, personal, and domain-mismatched email addresses.
+- First-name and company-name cleaning.
+- PostgreSQL persistence through Prisma.
+- Cursor-based database scans and batched writes.
+- Qualified-lead CSV export.
 
-Add current screenshots to `docs/screenshots/` and update the paths below.
+---
+
+## Application screenshots
+
+Add screenshots from the deployed application to `docs/screenshots/` and update the paths below.
 
 | Campaign list | Campaign overview |
 |---|---|
@@ -30,240 +35,64 @@ Add current screenshots to `docs/screenshots/` and update the paths below.
 
 ---
 
-## Key capabilities
-
-- **Campaign management** — create and manage independent qualification campaigns.
-- **ICP document extraction** — extract text from an uploaded PDF and use it to derive evaluation criteria.
-- **CSV ingestion** — parse lead data and map source columns to the application's lead model.
-- **Prompt generation** — create separate prompts for company fit and job-title fit.
-- **AI classification** — ask an LLM to classify leads against the ICP using structured JSON responses.
-- **Deterministic validation** — validate email addresses, detect duplicate emails, check personal email/domain conditions, and normalize names.
-- **Processing visibility** — show campaign status and qualification/drop statistics.
-- **CSV export** — export the final qualified lead list.
-
----
-
 ## Architecture
 
-Roister is implemented as a **single Next.js application**. The React UI and server-side API routes are deployed together.
+Roister is a single Next.js application. The React frontend and server-side API routes are part of the same deployable application.
 
 ```mermaid
-flowchart TD
-    U[User] --> UI[Next.js / React UI]
+flowchart TB
+    USER[User] --> UI[Next.js / React UI]
     UI <--> API[Next.js API Routes]
 
-    API --> PDF[ICP PDF Extraction]
-    API --> CSV[CSV Import and Export]
-    API --> PIPE[Qualification Pipeline]
+    API --> UPLOAD[Campaign Upload API]
+    API --> PROCESS[Process API]
+    API --> LEADS[Leads API]
+    API --> EXPORT[CSV Export API]
 
-    PIPE --> PRE[Preprocessing and Data Checks]
-    PRE --> PROMPT[ICP-Based Prompt Generation]
-    PROMPT --> CF[Company Fit Classification]
-    CF --> TF[Title Fit Classification]
-    TF --> POST[Deterministic Post-Fit Validation]
-    POST --> FINAL[Final Qualification]
+    UPLOAD --> PDF[ICP PDF Extraction]
+    UPLOAD --> CSV[CSV Import]
+    CSV --> DB[(Neon PostgreSQL)]
 
-    PIPE <--> ORM[Prisma ORM]
-    API <--> ORM
-    ORM <--> DB[(Neon PostgreSQL)]
-
+    PROCESS --> PIPE[Qualification Pipeline]
+    PIPE --> PRE[Preprocessing]
+    PIPE --> PROMPT[ICP Prompt Generation]
     PROMPT <--> GROQ[Groq API]
-    CF <--> GROQ
-    TF <--> GROQ
+    PIPE --> COMPANY[Company Fit]
+    COMPANY <--> GROQ
+    PIPE --> TITLE[Title Fit]
+    TITLE <--> GROQ
+    PIPE --> POST[Post-Fit Validation]
+    PIPE --> FINAL[Finalization]
 
-    FINAL --> DB
-    DB --> EXP[Qualified CSV Export]
+    PIPE <--> PRISMA[Prisma ORM]
+    API <--> PRISMA
+    PRISMA <--> DB
+    EXPORT --> DB
 ```
 
-### Main components
+### Technology layers
 
-| Component | Responsibility |
-|---|---|
-| Next.js App Router | UI and server-side API endpoints |
-| API routes | Campaign operations, uploads, processing, and export |
-| Qualification pipeline | Orchestrates the processing stages |
-| Groq API | ICP prompt generation and LLM classification |
-| Prisma ORM | Database access and persistence |
-| Neon PostgreSQL | Campaign, lead, and processing-job storage |
-| Render | Public application hosting |
-
-### Data model
-
-The core database entities are:
-
-- **Campaign** — campaign identity, uploaded ICP information, status, and aggregate statistics.
-- **Lead** — imported lead fields, normalized values, fit decisions, qualification status, and drop details.
-- **ProcessingJob** — processing stage, job status, and recovery/error metadata.
-
-The Prisma schema in `prisma/schema.prisma` is the source of truth for the complete model and relationships.
-
----
-
-## Qualification workflow
-
-```mermaid
-flowchart TD
-    A[Create Campaign] --> B[Upload ICP PDF]
-    A --> C[Upload Leads CSV]
-
-    B --> D[Extract ICP Text]
-    D --> E[Generate Company-Fit Prompt]
-    D --> F[Generate Title-Fit Prompt]
-
-    C --> G[Parse and Store Leads]
-    G --> H[Preprocessing]
-    H --> I[Missing / Malformed Email Checks]
-    I --> J[Duplicate Email Checks]
-
-    E --> K[Company-Fit Classification]
-    F --> L[Title-Fit Classification]
-    J --> K
-    K --> L
-
-    L --> M[Post-Fit Validation]
-    M --> N[Personal Email / Domain / Name Checks]
-    N --> O[Final Qualification]
-    O --> P[CSV Export]
-```
-
-### Processing stages
-
-1. **Import:** parse the CSV, map source columns, and persist lead records.
-2. **Preprocessing:** normalize available values and identify missing, malformed, or duplicate emails.
-3. **Prompt generation:** derive separate company-fit and title-fit instructions from the extracted ICP text.
-4. **Company fit:** classify whether the lead's company matches the ICP.
-5. **Title fit:** classify whether the lead's job title matches the ICP.
-6. **Post-fit validation:** apply deterministic checks such as personal-email handling, company-domain matching, and name cleaning.
-7. **Finalization:** calculate and persist the final qualification outcome and campaign statistics.
-8. **Export:** return qualified leads in CSV format.
-
-The LLM supplies fit judgments; deterministic application logic handles data checks and final rule enforcement. This separation makes the qualification process easier to reason about than relying on an LLM for every decision.
-
----
-
-## Handling larger datasets
-
-The application uses database- and pipeline-level techniques to avoid treating a campaign as one large in-memory operation.
-
-- **Chunked CSV ingestion:** CSV records are parsed and inserted in batches rather than issuing one database insert per lead.
-- **Batched LLM classification:** multiple leads are classified per model request, reducing request overhead compared with one request per lead. The configured batch size should be checked in the current source before changing it.
-- **Cursor-based database scans:** cursor pagination avoids large, increasingly expensive offset scans.
-- **Persisted processing state:** campaign/job state is stored in PostgreSQL so the application can track the current processing stage.
-- **Streamed export:** qualified rows can be fetched and written progressively rather than constructing one large CSV string in memory.
-
-### Scaling boundary
-
-The current deployment is a single web application that invokes the qualification pipeline through its API. For substantially larger workloads, the next architectural step would be to move long-running processing to a dedicated worker and queue.
-
-A production-scale evolution could look like this:
-
-```mermaid
-flowchart LR
-    UI[Next.js UI] --> API[API Service]
-    API --> OBJ[Object Storage]
-    API --> Q[Job Queue]
-    Q --> W[Background Workers]
-    W --> LLM[LLM Provider]
-    W --> DB[(PostgreSQL)]
-    API --> DB
-    UI --> API
-```
-
-This would separate user-facing request lifetimes from long-running imports and LLM processing. It is a proposed scaling direction, not a claim that a queue/worker system is already deployed.
-
----
-
-## LLM integration and reliability
-
-Roister calls the Groq OpenAI-compatible chat-completions endpoint from server-side code.
-
-The LLM is used for:
-
-- Generating company-fit and title-fit prompts from ICP text.
-- Classifying lead batches and returning structured results.
-
-The application requests JSON output and must validate the response before persisting decisions. In particular, a valid response should contain the expected lead identifiers and a valid verdict for each requested lead.
-
-### Production issues observed during testing
-
-The following failure modes were encountered while testing the application:
-
-#### 1. Groq token-per-minute limit (`HTTP 429`)
-
-A classification request exceeded the model's available token-per-minute budget. The request's prompt and expected completion together required more tokens than were available in that minute.
-
-**Engineering considerations:**
-
-- Respect provider retry guidance such as `Retry-After` when present.
-- Use bounded exponential backoff with jitter for transient rate limits.
-- Reduce batch size or prompt size when token demand is too high.
-- Limit concurrent requests to avoid bursts.
-- Distinguish short-window rate limits from exhausted daily quotas; retrying an exhausted daily quota repeatedly will not help.
-- Preserve already completed work when a later batch fails.
-
-#### 2. Incomplete classification response
-
-A batch requested five classifications but the model returned only four.
-
-**Engineering considerations:**
-
-- Validate response shape, lead IDs, verdict values, and result count.
-- Detect missing or duplicate IDs instead of silently accepting partial output.
-- Retry only missing/invalid records where safe.
-- Do not mark an unclassified lead as qualified.
-- Persist successful results before moving to the next batch.
-
-These cases are important reliability tests for any LLM-backed batch-processing system. The list above documents observed failure modes and the safeguards expected of a robust implementation; it should not be read as proof that every listed improvement is already implemented.
-
----
-
-## Observability and debugging
-
-LLM workflows need visibility beyond a single success/failure status. When investigating a failed campaign, the useful diagnostic context is:
-
-| Signal | Why it matters |
-|---|---|
-| Campaign ID and processing stage | Identifies which campaign and stage failed |
-| Batch index and lead IDs | Narrows the failure to a specific unit of work |
-| Provider/model and HTTP status | Separates application errors from provider errors |
-| Request latency | Helps identify slow model or database operations |
-| Retry count and backoff delay | Shows whether rate-limit recovery is working |
-| Requested vs. returned classification count | Detects incomplete model output |
-| Error category and sanitized message | Makes failures searchable without exposing secrets |
-| Processed / pending / failed counts | Shows partial progress and recovery state |
-
-**Logging safety:** never log API keys, database connection strings, full uploaded documents, or unnecessary personal lead data. Prefer campaign IDs, batch IDs, counts, and sanitized error metadata.
-
-For an operational deployment, these events should be emitted as structured server-side logs and connected to an error-monitoring service. Do not claim a monitoring integration is active unless it is configured in the deployed environment.
-
----
-
-## Technology stack
-
-| Technology | Use |
-|---|---|
-| TypeScript | Application language |
-| Next.js App Router | Full-stack web framework |
-| React | User interface |
-| Prisma | ORM and schema migrations |
-| Neon PostgreSQL | Hosted relational database |
-| Groq API | LLM inference |
-| `csv-parse` | CSV parsing |
-| `csv-stringify` | CSV generation |
-| `pdf-parse` | ICP PDF text extraction |
-| Render | Application hosting |
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Frontend | React, Next.js | Campaign UI and result views |
+| Backend | Next.js App Router API routes | Upload, processing, lead retrieval, and export |
+| Pipeline | TypeScript | Orchestrates qualification stages |
+| LLM | Groq API | Prompt generation and fit classification |
+| Data access | Prisma ORM | Database queries and updates |
+| Database | Neon PostgreSQL | Campaign, lead, and processing-job persistence |
+| Hosting | Render | Public web application deployment |
 
 ---
 
 ## Repository structure
 
+The following structure reflects the supplied project files. Additional routes or components may exist in the repository.
+
 ```text
 roister/
-│
 ├── prisma/
 │   ├── migrations/
 │   └── schema.prisma
-│
 ├── src/
 │   ├── app/
 │   │   ├── api/
@@ -279,18 +108,13 @@ roister/
 │   │   │       │   │   └── route.ts
 │   │   │       │   └── route.ts
 │   │   │       └── route.ts
-│   │   │
 │   │   ├── campaigns/
-│   │   │   ├── [id]/
-│   │   │   │   └── page.tsx
-│   │   │   ├── new/
-│   │   │   │   └── page.tsx
+│   │   │   ├── [id]/page.tsx
+│   │   │   ├── new/page.tsx
 │   │   │   └── page.tsx
-│   │   │
 │   │   ├── globals.css
 │   │   ├── layout.tsx
 │   │   └── page.tsx
-│   │
 │   └── lib/
 │       ├── csvImport.ts
 │       ├── emailRules.ts
@@ -298,71 +122,378 @@ roister/
 │       ├── nameCleaning.ts
 │       ├── pipeline.ts
 │       └── prisma.ts
-│
-├── prisma/
 ├── .env.example
-├── .gitignore
 ├── package.json
 ├── package-lock.json
 ├── next.config.js
-├── tsconfig.json
-└── README.md
+└── tsconfig.json
 ```
 
-This is a high-level map; consult the repository for the complete route and module structure.
+### Important modules
+
+| File | Responsibility |
+|---|---|
+| `src/lib/csvImport.ts` | Stream-parses CSV input, maps source headers, extracts company domains, and inserts leads in batches |
+| `src/lib/emailRules.ts` | Email validation and post-fit email/domain rules |
+| `src/lib/nameCleaning.ts` | First-name and company-name normalization |
+| `src/lib/llm.ts` | Groq client, retry handling, prompt generation, and batched classification |
+| `src/lib/pipeline.ts` | Preprocessing, fit classification, post-fit checks, finalization, and stage orchestration |
+| `src/lib/prisma.ts` | Shared Prisma client |
+| `src/app/api/campaigns/[id]/process/route.ts` | Starts the campaign pipeline and records execution failures |
+| `prisma/schema.prisma` | Campaign, Lead, ProcessingJob, and pipeline enums |
+
+---
+
+## End-to-end workflow
+
+```mermaid
+flowchart TD
+    A[Create Campaign] --> B[Upload ICP PDF]
+    A --> C[Upload Leads CSV]
+
+    B --> D[Extract ICP Text]
+    D --> E[Generate Company-Fit Prompt]
+    D --> F[Generate Title-Fit Prompt]
+
+    C --> G[Parse CSV Stream]
+    G --> H[Insert Leads in Batches]
+    H --> I[Preprocessing]
+
+    I --> J[Blank Email Check]
+    J --> K[Malformed Email Check]
+    K --> L[Duplicate Email Check]
+
+    L --> M[Company-Fit Classification]
+    M --> N[Title-Fit Classification]
+    N --> O[Personal Email Check]
+    O --> P[Company Domain Check]
+    P --> Q[Name Cleaning]
+    Q --> R[Final Qualification]
+    R --> S[CSV Export]
+```
+
+### Pipeline stages
+
+1. **Preprocessing**
+   - Scans leads using cursor-based pagination.
+   - Drops blank email addresses.
+   - Drops malformed email addresses.
+   - Detects duplicate emails after trimming and lowercasing.
+   - Uses grouped `updateMany` operations for drop updates.
+
+2. **Prompt generation**
+   - Loads the campaign's extracted ICP text.
+   - Calls Groq to generate separate company-fit and title-fit prompts.
+   - Persists both prompts on the campaign.
+
+3. **Company-fit classification**
+   - Selects eligible leads whose company-fit value is `PENDING`.
+   - Sends up to three leads per classification batch.
+   - Stores `FIT` or `NO_FIT` results.
+   - Drops leads classified as `NO_FIT`.
+
+4. **Title-fit classification**
+   - Evaluates only leads that passed company fit.
+   - Sends up to three leads per classification batch.
+   - Stores title-fit decisions and drops non-matching titles.
+
+5. **Post-fit checks**
+   - Evaluates personal email and company-domain conditions.
+   - Cleans first names and company names.
+   - Uses bulk updates for drop decisions and chunked transactions for cleaned fields.
+
+6. **Finalization**
+   - Marks leads as qualified only when they have no drop stage, no import error, and both company and title fit are `FIT`.
+   - Updates the campaign's final qualified count and status.
+
+---
+
+## Large-dataset handling
+
+The implementation uses several techniques to reduce memory use and database overhead.
+
+### 1. Streaming CSV parsing
+
+`src/lib/csvImport.ts` uses `csv-parse` with a Node.js readable stream. It does not first convert the entire CSV into an array of lead objects.
+
+The importer maps common header variations case-insensitively, including:
+
+- `Email`, `Email Address`, and `Work Email`
+- `First Name` and `Last Name`
+- `Company Name`, `Company`, and `Organization`
+- `Company Employee Count`
+- `Company Industry`
+- `Company Description`
+- `Company Website`
+
+Company website values are normalized to a hostname and stored as `rawCompanyDomain`.
+
+### 2. Batched database inserts
+
+The CSV importer uses:
+
+```ts
+const IMPORT_BATCH_SIZE = 500;
+```
+
+It inserts records through Prisma `createMany` in groups of up to 500 rows rather than issuing one insert per lead.
+
+### 3. Batched LLM classification
+
+The LLM classification batch size is:
+
+```ts
+export const LLM_BATCH_SIZE = 3;
+```
+
+Company-fit and title-fit classification therefore send up to three leads per model request. This keeps each classification prompt relatively small, which can help control token usage and reduce the chance of exceeding model token limits.
+
+### 4. Cursor-based pagination
+
+Pipeline scans use an ordered ID cursor and a bounded page size:
+
+```ts
+const PAGE_SIZE = 500;
+```
+
+The implementation fetches the next page using the last observed ID rather than progressively increasing an SQL `OFFSET`.
+
+### 5. Grouped and chunked database updates
+
+- Drop decisions are grouped into ID arrays and applied with `updateMany`.
+- Cleaned fields are updated in chunks of 100 using Prisma transactions.
+
+### 6. Persisted processing metadata
+
+`ProcessingJob` stores the current pipeline stage, status, `lastBatchIndex`, and error message. The current pipeline updates the stage and status as it moves through the workflow.
+
+**Recovery boundary:** the supplied `runFullPipeline` implementation starts by advancing to `PREPROCESS` and then executes each stage in sequence. It does not currently read the saved stage to resume from that stage, and the supplied pipeline does not update `lastBatchIndex` after each LLM batch. Therefore, persisted stage metadata should not be described as complete stage-level or batch-level resume functionality.
+
+---
+
+## Groq integration and response validation
+
+The LLM client in `src/lib/llm.ts` calls the Groq OpenAI-compatible chat-completions endpoint:
+
+```text
+https://api.groq.com/openai/v1/chat/completions
+```
+
+The model is configured using `GROQ_MODEL`, with a code fallback of `llama-3.3-70b-versatile`.
+
+### Prompt generation
+
+The application sends the extracted ICP text to Groq and requests a JSON object containing:
+
+- `companyFitPrompt`
+- `titleFitPrompt`
+
+The returned fields are checked to ensure both are strings before being saved.
+
+### Classification response format
+
+Each classification batch requests a JSON object containing a `results` array. Each result must include a lead ID and one of two verdicts:
+
+- `fit`
+- `no_fit`
+
+The classification code validates the returned IDs and verdicts, rejects unexpected or duplicate IDs, and detects missing classifications.
+
+### Missing-result retry
+
+The classifier retries only records that were not returned in a previous valid response, up to:
+
+```ts
+const MAX_CLASSIFICATION_ATTEMPTS = 3;
+```
+
+If records remain unclassified after the configured attempts, the function throws an error containing the missing IDs. This prevents an incomplete response from being silently treated as a complete classification.
+
+---
+
+## Rate-limit and network handling
+
+The Groq client includes:
+
+- Up to five retries after the initial request for retryable HTTP failures.
+- Retries for network errors.
+- Retry handling for HTTP `429` and `5xx` responses.
+- `Retry-After` header parsing in seconds or HTTP-date form.
+- Fallback parsing for provider messages such as `try again in 2.5s`.
+- Exponential backoff with a configured maximum delay.
+- A 1.5-second delay after each company-fit or title-fit classification batch.
+
+Relevant configuration in `src/lib/llm.ts`:
+
+```ts
+const MAX_RETRIES = 5;
+const BASE_DELAY_MS = 2000;
+const MAX_DELAY_MS = 30000;
+const REQUEST_DELAY_MS = 1500;
+const MAX_CLASSIFICATION_ATTEMPTS = 3;
+```
+
+The request delay is applied by the classification wrapper after a batch. It is not a global rate limiter across concurrent campaigns.
+
+---
+
+## Production issues observed during testing
+
+### 1. Groq token-per-minute limit (`HTTP 429`)
+
+A classification request exceeded the configured model token-per-minute budget.
+
+**Why it matters:** even a small number of leads can produce a large prompt and completion. Request count alone is not a reliable measure of token consumption.
+
+**Current code response:** the Groq client retries `429` responses, reads retry guidance when available, and applies a bounded delay. Classification batches are configured to contain up to three leads.
+
+**Further improvements:** add jitter, a shared concurrency/rate limiter, token-aware batch sizing, and quota-aware handling for exhausted daily limits.
+
+### 2. Incomplete classification response
+
+A classification request expected five results but received only four.
+
+**Current code response:** the classifier checks returned IDs and verdicts, identifies missing records, and retries only those missing records up to three classification attempts. If the response remains incomplete, it throws an explicit error.
+
+**Further improvements:** add tests for malformed JSON, duplicate IDs, unexpected IDs, invalid verdicts, and repeated incomplete responses. Consider persisting each successfully completed batch before moving to the next one.
+
+---
+
+## Observability and error handling
+
+The current implementation uses server-side console logs for basic operational visibility.
+
+Examples include:
+
+- Pipeline start and completion messages with campaign IDs.
+- Groq retry messages with HTTP status and retry delay.
+- Classification attempt counts.
+- Missing classification IDs.
+- Pipeline failure message and stack trace.
+- Database failure while attempting to persist pipeline error state.
+
+The process API also attempts to update the `ProcessingJob` status to `error` and the campaign status to `FAILED` when pipeline execution fails.
+
+### Observability improvements to consider
+
+For a more production-ready system, add structured logs and monitoring for:
+
+| Signal | Purpose |
+|---|---|
+| Campaign ID and pipeline stage | Locate the affected workflow |
+| Batch index and record count | Identify a failing batch |
+| LLM provider/model and HTTP status | Separate provider and application failures |
+| Request latency | Monitor slow API calls |
+| Retry count and delay | Understand rate-limit behavior |
+| Expected vs. returned result count | Detect incomplete model output |
+| Processed, pending, and failed counts | Measure progress |
+| Sanitized error category | Support debugging without exposing secrets |
+
+Never log API keys, database URLs, or unnecessary personal lead data. Client-facing errors should be sanitized; detailed diagnostics should remain server-side.
+
+---
+
+## Database design
+
+Roister uses PostgreSQL through Prisma.
+
+### Campaign
+
+Stores campaign metadata, ICP text, generated prompts, status, timestamps, and denormalized counters such as:
+
+- Total imported leads.
+- Preprocessing drop counts.
+- Company-fit and title-fit counts.
+- Personal email and domain mismatch counts.
+- Final qualified count.
+
+### Lead
+
+Stores raw imported fields, cleaned fields, company-fit and title-fit results, drop stage/reason, qualification status, import errors, and extra source CSV data.
+
+Indexes are defined for campaign ID, campaign/drop stage, and campaign/qualification status.
+
+### ProcessingJob
+
+Stores one processing job per campaign, including:
+
+- Current pipeline stage.
+- Last batch index field.
+- Job status.
+- Error message.
+- Updated timestamp.
+
+The complete schema is available in `prisma/schema.prisma`.
 
 ---
 
 ## Environment variables
 
-Create a local `.env` file using `.env.example` as the reference.
+Create a `.env` file in the project root using `.env.example` as a template.
 
 ```env
 DATABASE_URL="your_neon_pooled_connection_string"
 DIRECT_URL="your_neon_direct_connection_string"
 GROQ_API_KEY="your_groq_api_key"
-GROQ_MODEL="your_supported_groq_model"
+GROQ_MODEL="llama-3.3-70b-versatile"
 ```
 
-| Variable | Description |
+| Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Neon pooled PostgreSQL connection string |
-| `DIRECT_URL` | Neon direct connection string, used where required by Prisma |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `DIRECT_URL` | Direct PostgreSQL connection string for Prisma |
 | `GROQ_API_KEY` | Server-side Groq API key |
-| `GROQ_MODEL` | Supported Groq model identifier |
+| `GROQ_MODEL` | Groq model identifier |
 
-Never commit `.env` or expose credentials in client-side code. Keep production secrets in the Render environment configuration.
+Never commit `.env` or expose credentials in browser-side code.
 
 ---
 
-## Run locally
+## Local setup
 
 ### Prerequisites
 
-- Node.js and npm
-- A PostgreSQL database (the deployed project uses Neon)
-- A Groq API key
+- Node.js
+- npm
+- PostgreSQL database (the deployed project uses Neon)
+- Groq API key
 
-### Setup
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/connectwithaadi/Lead-List-Qualification.git
 cd Lead-List-Qualification
+```
 
+### 2. Install dependencies
+
+```bash
 npm install
 ```
 
-Create `.env` from `.env.example`, then add valid database and Groq credentials.
+### 3. Configure environment variables
+
+Create `.env` from `.env.example` and add the database and Groq credentials.
+
+### 4. Generate Prisma Client
 
 ```bash
 npx prisma generate
+```
+
+### 5. Apply local migrations
+
+```bash
 npx prisma migrate dev
+```
+
+### 6. Start the development server
+
+```bash
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
-
-> If the repository's `package.json` or Prisma configuration specifies a different migration/bootstrap command, follow that checked-in configuration.
 
 ---
 
@@ -374,65 +505,38 @@ For local development:
 npx prisma migrate dev
 ```
 
-For an already configured production database:
+For production:
 
 ```bash
 npx prisma migrate deploy
 ```
 
-Commit migration files to source control. Use `migrate deploy` for production; do not run `migrate dev` against the production database.
+Commit migration files to source control. Use `migrate deploy` for production databases.
 
 ---
 
-## Deployment on Render
+## Deployment
 
-The public application is hosted on Render.
+The application is publicly hosted on Render:
 
-1. Push the repository to GitHub.
-2. In Render, create or open the Web Service connected to this repository.
-3. Configure the Node runtime and the build/start commands that match `package.json`.
-4. Add the required environment variables (`DATABASE_URL`, `DIRECT_URL`, `GROQ_API_KEY`, and `GROQ_MODEL`) in the Render service settings.
+**https://roister-ygh3.onrender.com**
+
+Deployment checklist:
+
+1. Connect the GitHub repository to a Render Web Service.
+2. Configure the Node.js runtime.
+3. Use build and start commands that match the repository's `package.json`.
+4. Configure `DATABASE_URL`, `DIRECT_URL`, `GROQ_API_KEY`, and `GROQ_MODEL` in Render.
 5. Ensure Prisma Client generation is included in the build.
-6. Apply committed production migrations using `npx prisma migrate deploy` through the deployment workflow or an approved one-off command.
-7. Verify the deployed app by creating a test campaign, uploading the sample files, processing leads, and exporting the result.
-
-**Live URL:** https://roister-ygh3.onrender.com
-
-Keep the deployed service and its database available throughout the evaluation period. Confirm the service's current Render build and start commands in the dashboard rather than relying on generic defaults.
+6. Apply committed migrations using `npx prisma migrate deploy`.
+7. Test campaign creation, file upload, pipeline processing, lead results, and CSV export.
+8. Keep the service and database available throughout the evaluation period.
 
 ---
 
-## Sample dataset and validation cases
+## Demonstrated sample run
 
-The supplied mixed lead dataset contains 337 records and includes fields such as:
-
-- `Email`
-- `Organization`
-- `Company Name`
-- `Company Employee Count`
-- `Company Industry`
-- `Company Description`
-- `Company Website`
-
-The import mapping supports these source fields and simpler alternatives.
-
-The dataset includes useful edge cases:
-
-- Blank email addresses.
-- Malformed email values.
-- Case-variant duplicate email addresses.
-- Personal email domains.
-- Company/email domain mismatches.
-- Company website values that need hostname extraction.
-- Names containing prefixes such as `Dr.`.
-
-Email normalization before duplicate detection is important because addresses that differ only by letter case should not be treated as separate contacts.
-
----
-
-## Example run
-
-The deployed campaign screenshot shows the following result for a 337-lead campaign:
+The deployed application screenshot for the sample campaign shows:
 
 | Metric | Result |
 |---|---:|
@@ -447,31 +551,39 @@ The deployed campaign screenshot shows the following result for a 337-lead campa
 | Title fit | 6 |
 | Final qualified leads | 6 |
 
-These are the results visible in the demonstrated campaign, not a guarantee that every ICP or dataset will produce the same counts.
+These values describe the demonstrated campaign run. Results will vary with the uploaded dataset and ICP.
 
 ---
 
-## Known limitations and next steps
+## Known limitations and future improvements
 
-- **Large uploads:** request-body and application execution limits can constrain very large CSV files. Direct-to-object-storage uploads are a future improvement.
-- **Worker isolation:** long-running LLM processing currently shares the web application's execution environment. A queue and dedicated worker would improve isolation.
-- **Batch-level recovery:** stage-level processing state is not the same as a durable checkpoint after every individual LLM batch. Batch-level checkpoints should be implemented and tested before claiming exact mid-stage resume.
-- **Provider quotas:** token and request limits can delay processing. Adaptive batching, bounded concurrency, and quota-aware scheduling would improve reliability.
-- **Domain enrichment:** matching is more reliable when the CSV contains an authoritative company website/domain. Company-name-derived fallbacks are less reliable.
-- **Monitoring:** centralized structured logs, error tracking, and campaign-level operational metrics would improve production diagnosis.
+1. **True resumability:** use the saved processing stage to resume from the correct stage, and persist a durable checkpoint after each completed LLM batch.
+2. **CSV parser failure handling:** distinguish parser-stream errors from row-mapping/database errors, and ensure a failed batch is not repeatedly reused as if it were valid.
+3. **Global rate limiting:** coordinate request concurrency across campaigns instead of relying only on a delay inside individual classification wrappers.
+4. **Token-aware batching:** adjust batch sizes using estimated prompt and completion tokens.
+5. **Retry jitter:** add randomized jitter to reduce synchronized retries under provider rate limits.
+6. **Safe error responses:** return sanitized client messages while retaining useful server-side diagnostic context.
+7. **Background workers:** move long-running imports and LLM processing to a queue and dedicated worker for larger workloads.
+8. **Direct file uploads:** use object storage and signed uploads for very large CSV/PDF files.
+9. **Monitoring:** integrate structured logging, error tracking, and campaign-level metrics.
+10. **Automated tests:** add unit, integration, and end-to-end tests for import edge cases, pipeline recovery, LLM response validation, and export.
 
 ---
 
-## Engineering decisions
+## Engineering principles
 
-- **LLM + deterministic rules:** use the model for semantic fit judgments and ordinary code for strict validation.
-- **Batching:** reduce external API overhead while keeping batch size within provider token limits.
-- **Relational persistence:** retain campaign, lead, and processing state in PostgreSQL.
-- **Cursor pagination:** avoid large offset scans.
-- **Explicit failure handling:** validate model output and surface incomplete or failed batches rather than silently accepting them.
+Roister separates semantic AI decisions from deterministic application rules:
+
+- The LLM evaluates whether a company and job title match the ICP.
+- Application code validates emails, detects duplicates, checks domains, cleans names, and determines final qualification.
+- PostgreSQL stores campaign and lead state.
+- Batch processing and cursor pagination reduce unnecessary database and API overhead.
+- Explicit response validation prevents incomplete LLM output from being silently accepted.
+
+This separation makes the workflow easier to inspect, debug, and improve.
 
 ---
 
 ## License
 
-Add a license file if this repository is intended for reuse or distribution. Until then, no license is specified.
+No license is specified unless a license file is added to the repository.
